@@ -572,32 +572,50 @@ async function loadCast() {
   const mal = JSON.parse(h.dataset.json).mal_id;
   const data = await api(`/api/anime/${mal}/characters`);
   if (data.error || !data.characters || !data.characters.length) {
-    wrap.innerHTML = `<p class="muted" style="font-size:12px">No cast data available.</p>`;
+    wrap.innerHTML = `<p class="muted people-empty">Cast details are unavailable right now.</p>`;
     return;
   }
   allCastData = data.characters;
+  const count = $("#cast-count");
+  if (count) count.textContent = `${allCastData.length} characters`;
   let hasJP = false;
+  let hasEN = false;
   for (const ch of allCastData) for (const va of (ch.voice_actors || [])) {
     if (va.lang === "jp") hasJP = true;
+    if (va.lang === "en") hasEN = true;
   }
   if (!hasJP) currentVaLang = "en";
+  const jpButton = $("#va-jp"), enButton = $("#va-en");
+  if (jpButton) jpButton.disabled = !hasJP;
+  if (enButton) enButton.disabled = !hasEN;
+  $$("#cast-language .tabs-btn").forEach(button => button.classList.toggle("active", button.dataset.lang === currentVaLang));
   renderCast(allCastData);
 }
 
 function renderCast(chars) {
   const wrap = $("#cast-list");
   if (!wrap) return;
-  if (!chars.length) { wrap.innerHTML = `<p class="muted" style="font-size:12px">No cast data.</p>`; return; }
+  if (!chars.length) { wrap.innerHTML = `<p class="muted people-empty">No cast data is available for this title.</p>`; return; }
   wrap.innerHTML = chars.map(ch => {
     const va = (ch.voice_actors || []).find(v => v.lang === currentVaLang) || (ch.voice_actors || [])[0];
     return `
-      <article class="person-card">
-        <img class="person-card__image" loading="lazy" src="${esc(ch.image || PLACEHOLDER)}" alt="${esc(ch.name)}">
-        <div class="person-card__body">
-          <p class="person-card__name">${esc(ch.name)}</p>
-          <p class="person-card__role">${esc(ch.role || "Character")}</p>
-          ${va ? `<p class="person-card__va">🎙 ${esc(va.name)}</p>` : ""}
-        </div>
+      <article class="person-card person-card--interactive">
+        <button class="person-card__main" type="button" data-person-profile
+                data-person-kind="character" data-person-id="${Number(ch.id) || ""}"
+                data-person-context="${esc(ch.role || "Character")}">
+          <img class="person-card__image" loading="lazy" src="${esc(ch.image || PLACEHOLDER)}" alt="${esc(ch.name)}" onerror="this.src='${PLACEHOLDER}'">
+          <span class="person-card__body">
+            <span class="person-card__eyebrow">${esc(ch.role || "Character")}</span>
+            <span class="person-card__name">${esc(ch.name)}</span>
+            <span class="person-card__hint">View character profile ↗</span>
+          </span>
+        </button>
+        ${va ? `<button class="person-card__credit" type="button" data-person-profile
+                    data-person-kind="staff" data-person-id="${Number(va.id) || ""}"
+                    data-person-context="${esc(`${currentVaLang.toUpperCase()} voice actor for ${ch.name}`)}">
+          <img src="${esc(va.image || PLACEHOLDER)}" alt="" loading="lazy" onerror="this.src='${PLACEHOLDER}'">
+          <span><small>${currentVaLang.toUpperCase()} voice</small><b>${esc(va.name)}</b></span><span class="person-card__arrow">↗</span>
+        </button>` : ""}
       </article>`;
   }).join("");
 }
@@ -611,17 +629,114 @@ async function loadStaff() {
   const mal = JSON.parse(h.dataset.json).mal_id;
   const data = await api(`/api/anime/${mal}/staff`);
   if (data.error || !data.staff || !data.staff.length) {
-    wrap.innerHTML = `<p class="muted" style="font-size:12px">No staff data available.</p>`;
+    wrap.innerHTML = `<p class="muted people-empty">Production credits are unavailable right now.</p>`;
     return;
   }
+  const count = $("#staff-count");
+  if (count) count.textContent = `${data.staff.length} credits`;
   wrap.innerHTML = data.staff.map(s => `
-    <article class="person-card">
-      <img class="person-card__image" loading="lazy" src="${esc(s.image || PLACEHOLDER)}" alt="${esc(s.name)}">
-      <div class="person-card__body">
-        <p class="person-card__name">${esc(s.name)}</p>
-        <p class="person-card__role">${esc(s.role || "Staff")}</p>
-      </div>
-    </article>`).join("");
+    <button class="person-card person-card--interactive person-card__main person-card--staff"
+            type="button" data-person-profile data-person-kind="staff" data-person-id="${Number(s.id) || ""}"
+            data-person-context="${esc(s.role || "Production staff")}">
+      <img class="person-card__image" loading="lazy" src="${esc(s.image || PLACEHOLDER)}" alt="${esc(s.name)}" onerror="this.src='${PLACEHOLDER}'">
+      <span class="person-card__body">
+        <span class="person-card__eyebrow">${esc(s.role || "Production staff")}</span>
+        <span class="person-card__name">${esc(s.name)}</span>
+        <span class="person-card__hint">View profile ↗</span>
+      </span>
+    </button>`).join("");
+}
+
+/* ---------- Character / creator profile dialog ---------- */
+async function openPersonProfile(button) {
+  const kind = button.dataset.personKind;
+  const id = Number(button.dataset.personId);
+  if (!id || !["character", "staff"].includes(kind)) {
+    const url = button.dataset.profileUrl;
+    if (url) window.open(url, "_blank", "noopener");
+    else toast("Profile details are not available.", "error");
+    return;
+  }
+  const root = $("#overlay-root");
+  const previousFocus = document.activeElement;
+  document.body.style.overflow = "hidden";
+  root.innerHTML = `
+    <div class="overlay center profile-overlay" id="person-overlay">
+      <section class="profile-dialog" role="dialog" aria-modal="true" aria-labelledby="person-dialog-title" aria-busy="true">
+        <button type="button" class="profile-dialog__close" aria-label="Close profile">×</button>
+        <div class="ani-loading"><div class="ani-spinner"></div>Loading profile…</div>
+      </section>
+    </div>`;
+  const overlay = $("#person-overlay");
+  const dialog = $(".profile-dialog", overlay);
+  const close = () => {
+    overlay.classList.remove("show");
+    document.body.style.overflow = "";
+    document.removeEventListener("keydown", onKey);
+    setTimeout(() => { root.innerHTML = ""; previousFocus?.focus?.(); }, 180);
+  };
+  const onKey = event => { if (event.key === "Escape") close(); };
+  $(".profile-dialog__close", dialog).onclick = close;
+  overlay.onclick = event => { if (event.target === overlay) close(); };
+  document.addEventListener("keydown", onKey);
+  requestAnimationFrame(() => overlay.classList.add("show"));
+
+  const data = await api(`/api/people/${kind}/${id}`);
+  if (!overlay.isConnected) return;
+  const person = data.person;
+  if (data.error || !person) {
+    dialog.setAttribute("aria-busy", "false");
+    dialog.innerHTML = `
+      <button type="button" class="profile-dialog__close" aria-label="Close profile">×</button>
+      <div class="profile-dialog__error"><h3>Profile unavailable</h3><p>${esc(data.error || "Try again in a moment.")}</p></div>`;
+    $(".profile-dialog__close", dialog).onclick = close;
+    return;
+  }
+
+  const details = [];
+  if (button.dataset.personContext) details.push(`<span class="profile-context">${esc(button.dataset.personContext)}</span>`);
+  if (person.gender) details.push(`<span>${esc(person.gender)}</span>`);
+  if (person.age) details.push(`<span>Age ${esc(person.age)}</span>`);
+  if (person.birthday) details.push(`<span>Born ${esc(person.birthday)}</span>`);
+  if (person.hometown) details.push(`<span>${esc(person.hometown)}</span>`);
+  if (person.years_active?.length) details.push(`<span>Active ${person.years_active.map(esc).join("–")}</span>`);
+  if (person.favourites) details.push(`<span>♥ ${Number(person.favourites).toLocaleString()} fans</span>`);
+  const occupations = (person.occupations || []).map(esc);
+  const related = (person.related || []).filter(item => item.mal_id).map(item =>
+    `<a class="profile-related" href="/anime/${Number(item.mal_id)}">
+       <img src="${esc(item.image || PLACEHOLDER)}" alt="" loading="lazy" onerror="this.src='${PLACEHOLDER}'">
+       <span>${esc(item.title)}</span>
+     </a>`).join("");
+  const description = String(person.description || "").trim();
+  const profileUrl = /^https:\/\/anilist\.co\/(character|staff)\/\d+\/?$/i.test(person.site_url || "")
+    ? person.site_url : "";
+  dialog.setAttribute("aria-busy", "false");
+  dialog.innerHTML = `
+    <button type="button" class="profile-dialog__close" aria-label="Close profile">×</button>
+    <div class="profile-dialog__scroll">
+      <header class="profile-dialog__head">
+        <img class="profile-dialog__image" src="${esc(person.image || PLACEHOLDER)}" alt="" onerror="this.src='${PLACEHOLDER}'">
+        <div class="profile-dialog__identity">
+          <span class="profile-dialog__kind">${kind === "character" ? "Character profile" : "Creator profile"}</span>
+          <h3 id="person-dialog-title">${esc(person.name)}</h3>
+          ${person.native_name && person.native_name !== person.name ? `<p lang="ja">${esc(person.native_name)}</p>` : ""}
+          ${occupations.length ? `<p>${occupations.join(" · ")}</p>` : ""}
+        </div>
+      </header>
+      <div class="profile-dialog__facts">${details.join("")}</div>
+      ${description ? `<section class="profile-dialog__section"><h4>About</h4><p class="profile-dialog__bio">${esc(description)}</p></section>` : ""}
+      ${related ? `<section class="profile-dialog__section"><h4>Featured in</h4><div class="profile-related-list">${related}</div></section>` : ""}
+      ${profileUrl ? `<a class="btn btn-secondary profile-dialog__source" href="${esc(profileUrl)}" target="_blank" rel="noopener noreferrer">Full AniList profile ↗</a>` : ""}
+    </div>`;
+  $(".profile-dialog__close", dialog).onclick = close;
+  $(".profile-dialog__close", dialog).focus();
+}
+
+function bindPersonProfiles() {
+  document.addEventListener("click", event => {
+    const button = event.target.closest("[data-person-profile]");
+    if (button) openPersonProfile(button);
+  });
 }
 
 /* ---------- Recommendations ---------- */
@@ -897,70 +1012,104 @@ function initComments() {
   const list = document.getElementById("comments-list");
   const count = document.getElementById("comment-count");
   const form = document.getElementById("comment-form");
+  const input = document.getElementById("comment-input");
+  const submit = document.getElementById("comment-submit");
+  const charCount = document.getElementById("comment-charcount");
   let all = [];
   let sortMode = "new";
 
   function render() {
     const cs = sortMode === "top" ? [...all].sort((a, b) => (b.likes || 0) - (a.likes || 0)) : all;
-    count.textContent = cs.length ? `${cs.length}` : "0";
-    if (!cs.length) { list.innerHTML = `<p class="muted">No comments yet. Be the first!</p>`; return; }
+    count.textContent = `${cs.length} ${cs.length === 1 ? "comment" : "comments"}`;
+    if (!cs.length) {
+      list.innerHTML = `<div class="comments-empty"><span aria-hidden="true">✦</span><b>Start the conversation</b><p>No comments yet. Share what you thought of this anime.</p></div>`;
+      list.setAttribute("aria-busy", "false");
+      return;
+    }
     list.innerHTML = cs.map(c => {
       const initial = (c.display_name || c.username || "?")[0].toUpperCase();
       return `
         <article class="comment">
-          <a href="/user/${esc(c.username)}" class="avatar">${esc(initial)}</a>
-          <div>
+          <a href="/user/${encodeURIComponent(c.username)}" class="avatar" aria-label="View ${esc(c.display_name || c.username)}'s profile">${esc(initial)}</a>
+          <div class="comment__content">
             <div class="comment__head">
-              <a href="/user/${esc(c.username)}" class="comment__name">${esc(c.display_name || c.username)}</a>
-              <time class="comment__time">${formatTime(c.created_at)}</time>
+              <a href="/user/${encodeURIComponent(c.username)}" class="comment__name">${esc(c.display_name || c.username)}</a>
+              <time class="comment__time" datetime="${esc(c.created_at)}" title="${esc(c.created_at)}">${formatTime(c.created_at)}</time>
             </div>
             <p class="comment__body">${esc(c.text)}</p>
             <div class="comment__actions">
-              <button class="comment__action like${c.liked ? " liked" : ""}" data-id="${c.id}">♥ <span>${c.likes || 0}</span></button>
-              ${c.can_delete ? `<button class="comment__action danger" data-del="${c.id}">Delete</button>` : ""}
+              <button class="comment__action like${c.liked ? " liked" : ""}" data-id="${Number(c.id)}" aria-pressed="${!!c.liked}" aria-label="${c.liked ? "Unlike" : "Like"} comment">${c.liked ? "♥" : "♡"} <span>${Number(c.likes) || 0}</span></button>
+              ${c.can_delete ? `<button class="comment__action danger" data-del="${Number(c.id)}">Delete</button>` : ""}
             </div>
           </div>
         </article>`;
     }).join("");
+    list.setAttribute("aria-busy", "false");
     list.querySelectorAll(".comment__action.like").forEach(btn => btn.onclick = async () => {
+      btn.disabled = true;
       const res = await api(`/api/comments/${btn.dataset.id}/like`, { method: "POST" });
       if (res.ok) {
         const c = all.find(x => x.id == btn.dataset.id);
         if (c) { c.liked = res.liked; c.likes = res.likes; render(); }
-      } else toast(res.error || "Failed", "error");
+      } else { btn.disabled = false; toast(res.error || "Could not update reaction.", "error"); }
     });
     list.querySelectorAll("[data-del]").forEach(btn => btn.onclick = async () => {
       const ok = await confirmBox("Delete comment?", "This cannot be undone.", true);
       if (!ok) return;
       const res = await api(`/api/comments/${btn.dataset.del}`, { method: "DELETE" });
-      if (res.ok) { toast("Comment deleted", "success"); load(); }
+      if (res.ok) { all = all.filter(comment => comment.id != btn.dataset.del); render(); toast("Comment deleted", "success"); }
       else toast(res.error || "Failed", "error");
     });
   }
 
   async function load() {
-    const data = await api(`/api/anime/${malId}/comments`);
-    if (data.error) { list.innerHTML = `<p class="muted">Failed to load.</p>`; return; }
+    list.setAttribute("aria-busy", "true");
+    list.innerHTML = `<div class="ani-loading"><div class="ani-spinner"></div>Loading comments…</div>`;
+    const data = await api(`/api/anime/${malId}/comments?sort=${sortMode}`);
+    if (data.error) {
+      count.textContent = "Comments could not be loaded";
+      list.setAttribute("aria-busy", "false");
+      list.innerHTML = `<div class="comments-empty"><b>Couldn’t load the discussion</b><p>Check your connection and try again.</p><button class="btn btn-secondary btn-sm" type="button" id="comments-retry">Try again</button></div>`;
+      $("#comments-retry", list).onclick = load;
+      return;
+    }
     all = data.comments || [];
     render();
   }
 
   $$("[data-csort]").forEach(btn => btn.onclick = () => {
+    if (sortMode === btn.dataset.csort) return;
     sortMode = btn.dataset.csort;
-    $$("[data-csort]").forEach(b => b.classList.toggle("active", b === btn));
-    render();
+    $$("[data-csort]").forEach(b => {
+      b.classList.toggle("active", b === btn);
+      b.setAttribute("aria-pressed", String(b === btn));
+    });
+    load();
   });
 
   if (form) form.onsubmit = async e => {
     e.preventDefault();
-    const input = document.getElementById("comment-input");
     const text = input.value.trim();
     if (!text) return toast("Comment cannot be empty", "error");
+    if (text.length > 1000) return toast("Comments must be 1,000 characters or fewer.", "error");
+    submit.disabled = true;
+    submit.textContent = "Posting…";
     const res = await api(`/api/anime/${malId}/comments`, { method: "POST", body: JSON.stringify({ text }) });
-    if (res.ok) { toast("Comment posted ✓", "success"); input.value = ""; load(); }
-    else toast(res.error || "Failed", "error");
+    submit.disabled = false;
+    submit.textContent = "Post comment";
+    if (res.ok) {
+      all.unshift(res.comment);
+      input.value = "";
+      if (charCount) charCount.textContent = "0 / 1000";
+      render();
+      toast("Comment posted", "success");
+    } else toast(res.error || "Could not post your comment.", "error");
   };
 
+  if (input && charCount) input.addEventListener("input", () => {
+    charCount.textContent = `${input.value.length} / 1000`;
+    charCount.classList.toggle("near-limit", input.value.length >= 900);
+  });
   load();
 }
 
@@ -1036,6 +1185,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initComments();
   initKeyboardShortcuts();
   initUserMenu();
+  bindPersonProfiles();
   refreshUserUI();
   tickCountdowns();
   const content = document.querySelector(".content");

@@ -234,7 +234,7 @@ query ($idMal: Int) {
         role
         voiceActors(language: JAPANESE) { name { userPreferred } image { medium } language }
         voiceActors(language: ENGLISH) { name { userPreferred } image { medium } language }
-        node { name { userPreferred } image { medium } }
+        node { id name { userPreferred } image { medium } }
       }
     }
   }
@@ -251,11 +251,13 @@ def fetch_characters(mal_id):
           edges {
             role
             voiceActors {
+              id
               name { userPreferred }
               image { medium }
               language
             }
             node {
+              id
               name { userPreferred }
               image { medium }
             }
@@ -286,6 +288,7 @@ def fetch_characters(mal_id):
             continue
             
         char = {
+            "id": node.get("id"),
             "name": char_name,
             "image": (node.get("image") or {}).get("medium"),
             "role": (e.get("role") or "SUPPORTING").capitalize(),
@@ -304,6 +307,7 @@ def fetch_characters(mal_id):
                 continue
                 
             va_data = {
+                "id": va.get("id"),
                 "name": name,
                 "image": (va.get("image") or {}).get("medium"),
                 "lang": lang,
@@ -323,6 +327,110 @@ def fetch_characters(mal_id):
         out.append(char)
     
     return out[:25]  # Limit to 25 characters
+
+
+PERSON_Q = """
+query ($id: Int) {
+  Character(id: $id) {
+    id
+    name { full native alternative }
+    image { large }
+    description(asHtml: false)
+    gender
+    age
+    dateOfBirth { year month day }
+    favourites
+    siteUrl
+    media(perPage: 6, sort: POPULARITY_DESC) {
+      edges {
+        node {
+          idMal
+          title { userPreferred }
+          coverImage { medium }
+        }
+      }
+    }
+  }
+}
+"""
+
+STAFF_PROFILE_Q = """
+query ($id: Int) {
+  Staff(id: $id) {
+    id
+    name { full native alternative }
+    image { large }
+    description(asHtml: false)
+    primaryOccupations
+    gender
+    dateOfBirth { year month day }
+    homeTown
+    yearsActive
+    favourites
+    siteUrl
+  }
+}
+"""
+
+
+def fetch_person(kind, person_id):
+    """Fetch a character or staff profile from AniList."""
+    if kind == "character":
+        data = _query(PERSON_Q, {"id": int(person_id)}).get("Character")
+        if not data:
+            return None
+        image = data.get("image") or {}
+        names = data.get("name") or {}
+        birth = data.get("dateOfBirth") or {}
+        media = (data.get("media") or {}).get("edges") or []
+        related = []
+        for edge in media:
+            node = edge.get("node") or {}
+            title = (node.get("title") or {}).get("userPreferred")
+            if title:
+                related.append({
+                    "mal_id": node.get("idMal"),
+                    "title": title,
+                    "image": (node.get("coverImage") or {}).get("medium"),
+                })
+        return {
+            "id": data.get("id"),
+            "kind": "character",
+            "name": names.get("full") or names.get("native") or "Character",
+            "native_name": names.get("native"),
+            "image": image.get("large"),
+            "description": data.get("description") or "",
+            "gender": data.get("gender"),
+            "age": data.get("age"),
+            "birthday": _date(birth),
+            "favourites": data.get("favourites"),
+            "site_url": data.get("siteUrl"),
+            "related": related,
+        }
+    if kind == "staff":
+        data = _query(STAFF_PROFILE_Q, {"id": int(person_id)}).get("Staff")
+        if not data:
+            return None
+        image = data.get("image") or {}
+        names = data.get("name") or {}
+        birth = data.get("dateOfBirth") or {}
+        return {
+            "id": data.get("id"),
+            "kind": "staff",
+            "name": names.get("full") or names.get("native") or "Staff",
+            "native_name": names.get("native"),
+            "image": image.get("large"),
+            "description": data.get("description") or "",
+            "occupations": data.get("primaryOccupations") or [],
+            "gender": data.get("gender"),
+            "birthday": _date(birth),
+            "hometown": data.get("homeTown"),
+            "years_active": data.get("yearsActive") or [],
+            "favourites": data.get("favourites"),
+            "site_url": data.get("siteUrl"),
+            "related": [],
+        }
+    raise ValueError(f"Unknown AniList profile kind: {kind}")
 
 
 REL_Q = """
@@ -463,7 +571,7 @@ query ($idMal: Int) {
     staff(sort: [ROLE, ID], perPage: 12) {
       edges {
         role
-        node { name { userPreferred } image { medium } }
+        node { id name { userPreferred } image { medium } }
       }
     }
   }
@@ -483,6 +591,7 @@ def fetch_staff(mal_id):
         if not name:
             continue
         out.append({
+            "id": node.get("id"),
             "name": name,
             "image": (node.get("image") or {}).get("medium"),
             "role": (e.get("role") or "Staff").split(",")[0].strip(),

@@ -10,13 +10,14 @@ bp = Blueprint("comments", __name__)
 @login_required
 def get_comments(mal_id):
     uid = get_current_user_id()
+    sort = request.args.get("sort", "new")
+    order = "likes DESC, c.created_at DESC" if sort == "top" else "c.created_at DESC, c.id DESC"
     comments = database.query("""
         SELECT c.id, c.text, c.created_at, c.user_id, u.username, u.display_name,
                (SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id) AS likes,
                (SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = ?) AS liked
         FROM comments c JOIN users u ON u.id = c.user_id
-        WHERE c.anime_id=? ORDER BY c.created_at DESC LIMIT 100
-    """, (uid, mal_id))
+        WHERE c.anime_id=? ORDER BY """ + order + " LIMIT 100", (uid, mal_id))
     for c in comments:
         c["can_delete"] = (c["user_id"] == uid)
         c["liked"] = bool(c["liked"])
@@ -28,7 +29,13 @@ def get_comments(mal_id):
 @login_required
 def add_comment(mal_id):
     uid = get_current_user_id()
-    text = ((request.get_json() or {}).get("text") or "").strip()
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"ok": False, "error": "Invalid request body."}), 400
+    text = payload.get("text")
+    if not isinstance(text, str):
+        return jsonify({"ok": False, "error": "Comment text is required."}), 400
+    text = text.strip()
     if not text:
         return jsonify({"ok": False, "error": "Comment cannot be empty."}), 400
     if len(text) > 1000:

@@ -195,6 +195,88 @@ class ListApiTests(unittest.TestCase):
         self.assertIn(b"tester_", page.data)
         self.assertIn(b"Episodes watched", page.data)
 
+    def test_person_profile_api_returns_details_and_rejects_unknown_kind(self):
+        from services import anime_repo
+        profile = {"id": 42, "kind": "character", "name": "Sample", "related": []}
+        with patch.object(anime_repo, "get_person", return_value=profile) as get_person:
+            response = self.client.get("/api/people/character/42")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["person"], profile)
+        get_person.assert_called_once_with("character", 42)
+
+        response = self.client.get("/api/people/artist/42")
+        self.assertEqual(response.status_code, 404)
+
+    def test_anime_detail_prefers_english_heading_and_document_title(self):
+        from services import anime_repo
+        meta = {
+            "title": "Kimi no Na wa.",
+            "title_english": "Your Name.",
+            "title_japanese": "君の名は。",
+            "image_url": None,
+            "score": None,
+            "episodes": 1,
+            "type": "Movie",
+            "duration": None,
+            "year": 2016,
+            "trailer_url": None,
+            "synopsis": "",
+            "genres": [],
+            "status": None,
+            "aired_from": None,
+            "aired_to": None,
+            "season": None,
+            "source": None,
+            "studios": [],
+            "popularity": None,
+            "streaming": [],
+        }
+        with patch.object(anime_repo, "get_anime", return_value=meta):
+            response = self.client.get("/anime/987")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"<h1 class=\"title\">Your Name.</h1>", response.data)
+        self.assertIn(b"<title>Your Name. \xe2\x80\x94 AniLog</title>", response.data)
+        self.assertIn("君の名は。".encode(), response.data)
+
+    def test_comments_validate_payload_and_sort_by_likes(self):
+        from database import execute
+        self.client.post("/api/list/save", json={
+            "mal_id": 789,
+            "title": "Discussion Anime",
+        })
+        for payload in (None, [], {"text": "   "}, {"text": "x" * 1001}):
+            with self.subTest(payload=type(payload).__name__):
+                response = self.client.post(
+                    "/api/anime/789/comments", json=payload)
+                self.assertEqual(response.status_code, 400)
+
+        with self.app.app_context():
+            token = uuid.uuid4().hex[:12]
+            new_user_id = execute(
+                "INSERT INTO users(username, email) VALUES(?, ?)",
+                (f"liker_{token}", f"{token}@example.test"),
+            )
+            first = execute(
+                "INSERT INTO comments(anime_id, user_id, text) VALUES(?,?,?)",
+                (789, self.user_id, "Fewer likes"),
+            )
+            second = execute(
+                "INSERT INTO comments(anime_id, user_id, text) VALUES(?,?,?)",
+                (789, self.user_id, "More likes"),
+            )
+            execute("INSERT INTO comment_likes(comment_id, user_id) VALUES(?,?)",
+                    (second, self.user_id))
+            execute("INSERT INTO comment_likes(comment_id, user_id) VALUES(?,?)",
+                    (second, new_user_id))
+
+        response = self.client.get("/api/anime/789/comments?sort=top")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [comment["text"] for comment in response.json["comments"]],
+            ["More likes", "Fewer likes"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

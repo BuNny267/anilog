@@ -75,6 +75,20 @@ def characters(mal_id):
     return jsonify({"characters": anime_repo.get_characters(mal_id)})
 
 
+@bp.route("/api/people/<kind>/<int:person_id>")
+@login_required
+def person_profile(kind, person_id):
+    if kind not in {"character", "staff"}:
+        return jsonify({"error": "Unsupported profile type."}), 404
+    try:
+        person = anime_repo.get_person(kind, person_id)
+    except ApiError as exc:
+        return jsonify({"error": str(exc)}), 502
+    if not person:
+        return jsonify({"error": "Profile not found."}), 404
+    return jsonify({"person": person})
+
+
 @bp.post("/api/anime/<int:mal_id>/rewatch")
 @login_required
 def rewatch(mal_id):

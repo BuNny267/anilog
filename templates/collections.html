@@ -1,0 +1,69 @@
+{% extends "layout.html" %}
+{% set active = 'list' %}
+{% block title %}Collections — {{ APP_NAME }}{% endblock %}
+{% block page_id %}collections{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="kicker">Your library</div>
+    <h1>Collections</h1>
+    <p class="sub">Group titles from your library into personal picks, themes, or watchlists.</p>
+  </div>
+  <a class="btn btn-ghost" href="/list">Back to My List</a>
+</div>
+
+<section class="panel collection-create-panel">
+  <div>
+    <h2 class="panel-title">Create a collection</h2>
+    <p class="muted small">Collections are private to your account. Add anime already in your library.</p>
+  </div>
+  <form id="collection-create-form" class="collection-create-form">
+    <label class="sr-only" for="collection-name">Collection name</label>
+    <input id="collection-name" name="name" type="text" maxlength="40"
+           placeholder="e.g. Weekend watchlist" required>
+    <button class="btn btn-primary" type="submit">Create collection</button>
+  </form>
+</section>
+
+{% if collections %}
+<section class="collection-grid" aria-label="Your collections">
+  {% for collection in collections %}
+  <a class="collection-card" href="/collections/{{ collection.id }}">
+    <span class="collection-card__icon" aria-hidden="true">▤</span>
+    <span class="collection-card__body">
+      <b>{{ collection.name }}</b>
+      <small>{{ collection.count }} {{ 'title' if collection.count == 1 else 'titles' }}</small>
+    </span>
+    <span class="collection-card__arrow" aria-hidden="true">↗</span>
+  </a>
+  {% endfor %}
+</section>
+{% else %}
+<div class="empty collection-empty">
+  <div class="empty-icon">▤</div>
+  <h3>Your collections start here</h3>
+  <p>Create a collection to group favorites, seasonal picks, or anything else you want to keep together.</p>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const form = document.getElementById("collection-create-form");
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const button = form.querySelector("button");
+    button.disabled = true;
+    const result = await api("/api/collections", {
+      method: "POST",
+      body: JSON.stringify({ name: form.elements.name.value })
+    });
+    button.disabled = false;
+    if (result.error) return toast(result.error, "error");
+    location.href = `/collections/${result.id}`;
+  };
+});
+</script>
+{% endblock %}

@@ -31,11 +31,16 @@ def _load_secret():
         with open(key_file, "w") as f:
             f.write(val)
         return val
-    except OSError:
-        return "dev-fallback-key-change-me"
+    except OSError as exc:
+        raise RuntimeError(
+            "Unable to persist the Flask secret key. Set SECRET_KEY in the environment."
+        ) from exc
 
 SECRET_KEY = _load_secret()
 SESSION_DAYS = 30
+HOST = os.getenv("ANILOG_HOST", "127.0.0.1")
+PORT = int(os.getenv("PORT", "5000"))
+DEBUG = os.getenv("ANILOG_DEBUG", "").lower() in {"1", "true", "yes", "on"}
 
 
 SMTP_HOST = os.getenv("SMTP_HOST", "")

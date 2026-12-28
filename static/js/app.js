@@ -881,7 +881,8 @@ function initSettings() {
   if (btnCache) btnCache.onclick = async () => {
     const ok = await confirmBox("Clear cached API data?", "Your list is untouched.");
     if (!ok) return;
-    await api("/api/cache/clear", { method: "POST" });
+    const data = await api("/api/cache/clear", { method: "POST" });
+    if (data.error) return toast(data.error, "error");
     toast("Cache cleared ✓", "success");
   };
 }

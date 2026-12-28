@@ -1,5 +1,6 @@
 """Background scheduler: discovery cache refresh + cleanup."""
 import time, json, threading, logging
+from flask import current_app
 import database, config
 from api import anilist
 
@@ -71,14 +72,15 @@ def cleanup_expired_cache():
                      (time.time(),))
 
 
-def _loop():
+def _loop(app):
     while True:
-        time.sleep(6 * 3600)
         try:
-            refresh_all_discovery()
-            cleanup_expired_cache()
+            with app.app_context():
+                refresh_all_discovery()
+                cleanup_expired_cache()
         except Exception as e:
             logger.error(f"Scheduler error: {e}")
+        time.sleep(6 * 3600)
 
 
 _thread = None
@@ -88,9 +90,8 @@ def init_scheduler():
     global _thread
     if _thread and _thread.is_alive():
         return
-    logger.info("Initial discovery refresh...")
-    refresh_all_discovery()
-    _thread = threading.Thread(target=_loop, daemon=True, name="scheduler")
+    app = current_app._get_current_object()
+    _thread = threading.Thread(target=_loop, args=(app,), daemon=True, name="scheduler")
     _thread.start()
     logger.info("Scheduler started")
 

@@ -19,6 +19,8 @@
     <span class="chip">View only</span>
     <a class="btn btn-ghost btn-sm" href="/user/{{ owner_user.username }}">← Profile</a>
   </div>
+  {% else %}
+  <a class="btn btn-secondary" href="/collections">My collections</a>
   {% endif %}
 </div>
 

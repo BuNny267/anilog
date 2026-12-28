@@ -5,6 +5,30 @@
 
 {% block content %}
 
+<section class="home-welcome" aria-labelledby="home-title">
+  <div class="home-welcome__copy">
+    <div class="kicker">Your anime, all in one place</div>
+    <h1 id="home-title">{{ greeting }}, {{ current_user.display_name or current_user.username }}.</h1>
+    <p>Pick up where you left off, or find something new to watch.</p>
+    <div class="home-welcome__actions">
+      <a class="btn btn-primary" href="/discover">Discover anime</a>
+      <a class="btn btn-secondary" href="/list">Open my library</a>
+    </div>
+  </div>
+  <div class="home-welcome__mark" aria-hidden="true">
+    <span>ANILOG</span>
+    <b>{{ "%02d"|format(totals.entries) }}</b>
+    <small>titles in your library</small>
+  </div>
+</section>
+
+<section class="stat-strip home-stat-strip" aria-label="Your library at a glance">
+  <div class="stat-tile"><b>{{ totals.entries }}</b><span>Tracked</span></div>
+  <div class="stat-tile"><b>{{ totals.watching }}</b><span>Watching</span></div>
+  <div class="stat-tile"><b>{{ totals.completed }}</b><span>Completed</span></div>
+  <div class="stat-tile"><b>{{ totals.episodes }}</b><span>Episodes watched</span></div>
+</section>
+
 {% if airing_week %}
 <section class="section" style="margin-top:20px">
   <div class="section-head">

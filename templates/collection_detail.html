@@ -1,0 +1,105 @@
+{% extends "layout.html" %}
+{% from "partials.html" import card, empty_state %}
+{% set active = 'list' %}
+{% block title %}{{ collection.name }} — Collections — {{ APP_NAME }}{% endblock %}
+{% block page_id %}collection-detail{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="kicker"><a href="/collections">Collections</a></div>
+    <h1 id="collection-title">{{ collection.name }}</h1>
+    <p class="sub">{{ entries|length }} {{ 'title' if entries|length == 1 else 'titles' }} in this collection</p>
+  </div>
+  <a class="btn btn-ghost" href="/collections">All collections</a>
+</div>
+
+<section class="panel collection-manage">
+  <form id="collection-add-form" class="collection-add-form">
+    <label for="collection-anime">Add from your library</label>
+    <div>
+      <select id="collection-anime" name="mal_id" required {% if not available %}disabled{% endif %}>
+        <option value="">{% if available %}Choose an anime{% else %}Everything in your library is here{% endif %}</option>
+        {% for anime in available %}
+        <option value="{{ anime.mal_id }}">{{ anime.title }}</option>
+        {% endfor %}
+      </select>
+      <button class="btn btn-primary" type="submit" {% if not available %}disabled{% endif %}>Add title</button>
+    </div>
+  </form>
+  <form id="collection-rename-form" class="collection-rename-form">
+    <label for="collection-rename">Rename collection</label>
+    <div>
+      <input id="collection-rename" name="name" type="text" maxlength="40"
+             value="{{ collection.name }}" required>
+      <button class="btn btn-secondary" type="submit">Save name</button>
+    </div>
+  </form>
+  <button id="collection-delete" class="btn btn-danger btn-sm" type="button">Delete collection</button>
+</section>
+
+{% if entries %}
+<section class="cards collection-cards" id="collection-cards" aria-label="Anime in this collection">
+  {% for anime in entries %}
+  <div class="collection-item" data-anime-id="{{ anime.mal_id }}">
+    {{ card(anime) }}
+    <button class="collection-remove" type="button" data-anime-id="{{ anime.mal_id }}"
+            aria-label="Remove {{ anime.title }} from this collection" title="Remove from collection">×</button>
+  </div>
+  {% endfor %}
+</section>
+{% else %}
+{{ empty_state('This collection is empty', 'Add titles from your personal library using the selector above.', 'Browse your library', '/list') }}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const listId = {{ collection.id|tojson }};
+  const addForm = document.getElementById("collection-add-form");
+  addForm.onsubmit = async event => {
+    event.preventDefault();
+    const result = await api(`/api/collections/${listId}/items`, {
+      method: "POST",
+      body: JSON.stringify({ mal_id: Number(addForm.elements.mal_id.value) })
+    });
+    if (result.error) return toast(result.error, "error");
+    location.reload();
+  };
+
+  const renameForm = document.getElementById("collection-rename-form");
+  renameForm.onsubmit = async event => {
+    event.preventDefault();
+    const result = await api(`/api/collections/${listId}/rename`, {
+      method: "POST",
+      body: JSON.stringify({ name: renameForm.elements.name.value })
+    });
+    if (result.error) return toast(result.error, "error");
+    document.getElementById("collection-title").textContent = result.name;
+    document.title = `${result.name} — Collections — {{ APP_NAME|e }}`;
+    toast("Collection renamed", "success");
+  };
+
+  document.getElementById("collection-delete").onclick = async () => {
+    if (!await confirmBox("Delete this collection?", "Anime in your library will not be deleted.", true)) return;
+    const result = await api(`/api/collections/${listId}`, { method: "DELETE" });
+    if (result.error) return toast(result.error, "error");
+    location.href = "/collections";
+  };
+
+  document.querySelectorAll(".collection-remove").forEach(button => {
+    button.onclick = async () => {
+      const result = await api(`/api/collections/${listId}/items/${button.dataset.animeId}`, {
+        method: "DELETE"
+      });
+      if (result.error) return toast(result.error, "error");
+      button.closest(".collection-item").remove();
+      toast("Title removed from collection", "success");
+      const remaining = document.querySelectorAll(".collection-item").length;
+      if (!remaining) location.reload();
+    };
+  });
+});
+</script>
+{% endblock %}

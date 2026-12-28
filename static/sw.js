@@ -1,4 +1,4 @@
-const CACHE_NAME = 'anilog-v4';
+const CACHE_NAME = 'anilog-v7';
 const STATIC_ASSETS = [
   '/',
   '/static/css/style.css',

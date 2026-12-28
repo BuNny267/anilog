@@ -51,6 +51,26 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_user_anime ON user_anime(user_id, anime_id)
 CREATE INDEX IF NOT EXISTS idx_ua_user_status ON user_anime(user_id, status);
 CREATE INDEX IF NOT EXISTS idx_ua_user_updated ON user_anime(user_id, last_updated);
 CREATE INDEX IF NOT EXISTS idx_ua_user_favorite ON user_anime(user_id, favorite);
+CREATE TABLE IF NOT EXISTS custom_lists (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    created_at TEXT DEFAULT (datetime('now')),
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_custom_list_owner_name
+    ON custom_lists(user_id, name COLLATE NOCASE);
+CREATE TABLE IF NOT EXISTS custom_list_anime (
+    list_id INTEGER NOT NULL,
+    anime_id INTEGER NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT DEFAULT (datetime('now')),
+    PRIMARY KEY (list_id, anime_id),
+    FOREIGN KEY(list_id) REFERENCES custom_lists(id) ON DELETE CASCADE,
+    FOREIGN KEY(anime_id) REFERENCES anime(mal_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_custom_list_anime_position
+    ON custom_list_anime(list_id, position, created_at);
 CREATE TABLE IF NOT EXISTS anime_relations (
     anime_id INTEGER NOT NULL, position INTEGER NOT NULL, relation TEXT NOT NULL,
     related_id INTEGER NOT NULL, title TEXT, type TEXT, image_url TEXT,
@@ -195,3 +215,4 @@ def cache_delete(key):
 def cache_clear():
     execute("DELETE FROM api_cache")
     execute("DELETE FROM anime_relations")
+    execute("DELETE FROM discovery_cache")

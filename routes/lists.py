@@ -1,4 +1,5 @@
 """My Anime List + public user lists + mutation endpoints."""
+import sqlite3
 from flask import Blueprint, jsonify, render_template, request, redirect, url_for
 import database
 from models import anime as M
@@ -159,6 +160,161 @@ def list_status(status):
     return _render_list(status, get_current_user_id())
 
 
+@bp.route("/collections")
+@login_required
+def collections_page():
+    uid = get_current_user_id()
+    collections = database.query("""
+        SELECT cl.id, cl.name, cl.created_at, COUNT(ca.anime_id) AS count
+        FROM custom_lists cl
+        LEFT JOIN custom_list_anime ca ON ca.list_id=cl.id
+        WHERE cl.user_id=?
+        GROUP BY cl.id
+        ORDER BY cl.name COLLATE NOCASE
+    """, (uid,))
+    return render_template("collections.html", active="list", collections=collections)
+
+
+@bp.route("/collections/<int:list_id>")
+@login_required
+def collection_detail(list_id):
+    uid = get_current_user_id()
+    collection = database.query_one(
+        "SELECT id, name, created_at FROM custom_lists WHERE id=? AND user_id=?",
+        (list_id, uid))
+    if not collection:
+        return render_template("error.html", code=404, active="",
+                               title="Collection not found",
+                               message="This collection does not exist."), 404
+
+    rows = database.query("""
+        SELECT ua.anime_id AS mal_id, ua.status, ua.current_episode,
+               ua.total_episodes AS ua_total, ua.notes, ua.rewatch_count, ua.favorite,
+               ua.date_added, ua.date_started, ua.date_completed, ua.last_updated,
+               a.title, a.title_japanese, a.type, a.year, a.score, a.episodes,
+               a.image_url, a.genres, a.duration
+        FROM custom_list_anime ca
+        JOIN user_anime ua ON ua.anime_id=ca.anime_id AND ua.user_id=?
+        LEFT JOIN anime a ON a.mal_id=ua.anime_id
+        WHERE ca.list_id=?
+        ORDER BY ca.position, ca.created_at DESC
+    """, (uid, list_id))
+    entries = _entry_dicts(rows)
+    available = database.query("""
+        SELECT ua.anime_id AS mal_id, a.title
+        FROM user_anime ua JOIN anime a ON a.mal_id=ua.anime_id
+        WHERE ua.user_id=? AND NOT EXISTS (
+            SELECT 1 FROM custom_list_anime ca
+            WHERE ca.list_id=? AND ca.anime_id=ua.anime_id
+        )
+        ORDER BY a.title COLLATE NOCASE
+    """, (uid, list_id))
+    return render_template(
+        "collection_detail.html", active="list", collection=collection,
+        entries=entries, available=available)
+
+
+@bp.post("/api/collections")
+@login_required
+def create_collection():
+    uid = get_current_user_id()
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"ok": False, "error": "Invalid request body."}), 400
+    name = payload.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return jsonify({"ok": False, "error": "Enter a collection name."}), 400
+    name = name.strip()
+    if len(name) > 40:
+        return jsonify({"ok": False, "error": "Collection names must be 40 characters or fewer."}), 400
+    if database.query_one(
+            "SELECT id FROM custom_lists WHERE user_id=? AND name=? COLLATE NOCASE",
+            (uid, name)):
+        return jsonify({"ok": False, "error": "You already have a collection with that name."}), 409
+    try:
+        list_id = database.execute(
+            "INSERT INTO custom_lists(user_id, name) VALUES(?, ?)", (uid, name))
+    except sqlite3.IntegrityError:
+        return jsonify({"ok": False, "error": "You already have a collection with that name."}), 409
+    return jsonify({"ok": True, "id": list_id, "name": name}), 201
+
+
+@bp.post("/api/collections/<int:list_id>/rename")
+@login_required
+def rename_collection(list_id):
+    uid = get_current_user_id()
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"ok": False, "error": "Invalid request body."}), 400
+    name = payload.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return jsonify({"ok": False, "error": "Enter a collection name."}), 400
+    name = name.strip()
+    if len(name) > 40:
+        return jsonify({"ok": False, "error": "Collection names must be 40 characters or fewer."}), 400
+    if not database.query_one(
+            "SELECT id FROM custom_lists WHERE id=? AND user_id=?", (list_id, uid)):
+        return jsonify({"ok": False, "error": "Collection not found."}), 404
+    if database.query_one(
+            "SELECT id FROM custom_lists WHERE user_id=? AND name=? COLLATE NOCASE AND id!=?",
+            (uid, name, list_id)):
+        return jsonify({"ok": False, "error": "You already have a collection with that name."}), 409
+    try:
+        database.execute(
+            "UPDATE custom_lists SET name=? WHERE id=? AND user_id=?", (name, list_id, uid))
+    except sqlite3.IntegrityError:
+        return jsonify({"ok": False, "error": "You already have a collection with that name."}), 409
+    return jsonify({"ok": True, "name": name})
+
+
+@bp.delete("/api/collections/<int:list_id>")
+@login_required
+def delete_collection(list_id):
+    uid = get_current_user_id()
+    if not database.query_one(
+            "SELECT id FROM custom_lists WHERE id=? AND user_id=?", (list_id, uid)):
+        return jsonify({"ok": False, "error": "Collection not found."}), 404
+    database.execute("DELETE FROM custom_lists WHERE id=? AND user_id=?", (list_id, uid))
+    return jsonify({"ok": True})
+
+
+@bp.post("/api/collections/<int:list_id>/items")
+@login_required
+def add_collection_item(list_id):
+    uid = get_current_user_id()
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"ok": False, "error": "Invalid request body."}), 400
+    try:
+        mal_id = int(payload.get("mal_id"))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "Choose an anime from your library."}), 400
+    if mal_id <= 0:
+        return jsonify({"ok": False, "error": "Invalid anime id."}), 400
+    if not database.query_one(
+            "SELECT id FROM custom_lists WHERE id=? AND user_id=?", (list_id, uid)):
+        return jsonify({"ok": False, "error": "Collection not found."}), 404
+    if not database.query_one(
+            "SELECT anime_id FROM user_anime WHERE user_id=? AND anime_id=?", (uid, mal_id)):
+        return jsonify({"ok": False, "error": "Add this anime to your library first."}), 400
+    database.execute(
+        "INSERT OR IGNORE INTO custom_list_anime(list_id, anime_id) VALUES(?, ?)",
+        (list_id, mal_id))
+    return jsonify({"ok": True, "mal_id": mal_id})
+
+
+@bp.delete("/api/collections/<int:list_id>/items/<int:mal_id>")
+@login_required
+def remove_collection_item(list_id, mal_id):
+    uid = get_current_user_id()
+    if not database.query_one(
+            "SELECT id FROM custom_lists WHERE id=? AND user_id=?", (list_id, uid)):
+        return jsonify({"ok": False, "error": "Collection not found."}), 404
+    database.execute(
+        "DELETE FROM custom_list_anime WHERE list_id=? AND anime_id=?", (list_id, mal_id))
+    return jsonify({"ok": True})
+
+
 @bp.route("/user/<username>/list")
 @login_required
 def user_list_root(username):
@@ -213,15 +369,26 @@ def _ensure_anime_row(mal_id, payload):
 def save_entry():
     uid = get_current_user_id()
     p = request.get_json(silent=True) or {}
+    if not isinstance(p, dict):
+        return jsonify({"ok": False, "error": "Invalid request body."}), 400
     try:
         mal_id = int(p.get("mal_id"))
     except (TypeError, ValueError):
         return jsonify({"ok": False, "error": "Missing anime id."}), 400
-
+    if mal_id <= 0:
+        return jsonify({"ok": False, "error": "Invalid anime id."}), 400
     status = p.get("status")
     if status and status not in M.STATUSES:
         return jsonify({"ok": False, "error": "Invalid status."}), 400
     notes = (p.get("notes") or "").strip()[:4000]
+
+    ep_raw = p.get("current_episode")
+    try:
+        ep_raw = int(ep_raw) if ep_raw is not None else None
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "Episode progress must be a whole number."}), 400
+    if ep_raw is not None and ep_raw < 0:
+        return jsonify({"ok": False, "error": "Episode progress cannot be negative."}), 400
 
     try:
         _ensure_anime_row(mal_id, p)
@@ -240,9 +407,8 @@ def save_entry():
     old_status = existing["status"] if existing else None
     new_status = status or (existing["status"] if existing else "plan_to_watch")
 
-    ep_raw = p.get("current_episode")
     ep = (existing["current_episode"] if existing and ep_raw is None
-          else int(ep_raw or 0))
+          else ep_raw or 0)
 
     if new_status == "completed" and total:
         ep = total
@@ -314,10 +480,14 @@ def save_entry():
 def progress_entry():
     uid = get_current_user_id()
     p = request.get_json(silent=True) or {}
+    if not isinstance(p, dict):
+        return jsonify({"ok": False, "error": "Invalid request body."}), 400
     try:
         mal_id = int(p.get("mal_id"))
     except (TypeError, ValueError):
         return jsonify({"ok": False, "error": "Missing anime id."}), 400
+    if mal_id <= 0:
+        return jsonify({"ok": False, "error": "Invalid anime id."}), 400
 
     row = M.get_anime_row(mal_id) or {}
     entry = M.get_entry(mal_id, uid)
@@ -386,10 +556,14 @@ def progress_entry():
 def toggle_favorite():
     uid = get_current_user_id()
     p = request.get_json(silent=True) or {}
+    if not isinstance(p, dict):
+        return jsonify({"ok": False, "error": "Invalid request body."}), 400
     try:
         mal_id = int(p.get("mal_id"))
     except (TypeError, ValueError):
         return jsonify({"ok": False, "error": "Missing anime id."}), 400
+    if mal_id <= 0:
+        return jsonify({"ok": False, "error": "Invalid anime id."}), 400
 
     entry = M.get_entry(mal_id, uid)
     if not entry:
@@ -407,10 +581,14 @@ def toggle_favorite():
 def delete_entry():
     uid = get_current_user_id()
     p = request.get_json(silent=True) or {}
+    if not isinstance(p, dict):
+        return jsonify({"ok": False, "error": "Invalid request body."}), 400
     try:
         mal_id = int(p.get("mal_id"))
     except (TypeError, ValueError):
         return jsonify({"ok": False, "error": "Missing anime id."}), 400
+    if mal_id <= 0:
+        return jsonify({"ok": False, "error": "Invalid anime id."}), 400
     database.execute("DELETE FROM user_anime WHERE user_id=? AND anime_id=?", (uid, mal_id))
     return jsonify({"ok": True})
 

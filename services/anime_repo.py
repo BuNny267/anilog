@@ -55,23 +55,34 @@ def get_relations(mal_id):
 def get_characters(mal_id):
     cache_key = f"chars:{mal_id}"
     hit = database.cache_get(cache_key, config.CACHE_TTL["characters"])
-    if hit is not None:
+    if hit is not None and all(isinstance(item, dict) and item.get("id") for item in hit):
         return hit
     try:
         chars = anilist.fetch_characters(mal_id)
     except ApiError:
-        return []
+        return hit if hit is not None else []
     database.cache_set(cache_key, chars)
     return chars
 
 def get_staff(mal_id):
     cache_key = f"staff:{mal_id}"
     hit = database.cache_get(cache_key, config.CACHE_TTL["characters"])
-    if hit is not None:
+    if hit is not None and all(isinstance(item, dict) and item.get("id") for item in hit):
         return hit
     try:
         staff = anilist.fetch_staff(mal_id)
     except ApiError:
-        return []
+        return hit if hit is not None else []
     database.cache_set(cache_key, staff)
     return staff
+
+
+def get_person(kind, person_id):
+    cache_key = f"person:{kind}:{int(person_id)}"
+    hit = database.cache_get(cache_key, config.CACHE_TTL["characters"])
+    if hit is not None:
+        return hit
+    person = anilist.fetch_person(kind, person_id)
+    if person:
+        database.cache_set(cache_key, person)
+    return person

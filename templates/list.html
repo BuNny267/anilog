@@ -19,6 +19,8 @@
     <span class="chip">View only</span>
     <a class="btn btn-ghost btn-sm" href="/user/{{ owner_user.username }}">← Profile</a>
   </div>
+  {% else %}
+  <a class="btn btn-secondary" href="/collections">My collections</a>
   {% endif %}
 </div>
 
@@ -30,13 +32,14 @@
   {% endfor %}
 </div>
 
-<div class="toolbar-panel">
+<div class="toolbar-panel" role="search" aria-label="Filter your anime library">
   <div class="toolbar">
     <div class="search-inline">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
         <circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5" stroke-linecap="round"/>
       </svg>
-      <input type="text" id="list-search" placeholder="Filter list…" value="{{ filters.q }}">
+      <label class="sr-only" for="list-search">Search your list</label>
+      <input type="search" id="list-search" placeholder="Filter list…" value="{{ filters.q }}">
       <span id="visible-count" style="font-size:11px;color:var(--muted);font-weight:600">{{ entries|length }}</span>
     </div>
     <select id="sort-select" aria-label="Sort by">
@@ -68,8 +71,8 @@
       <option value="finished" {% if filters.prog == 'finished' %}selected{% endif %}>Finished</option>
     </select>
     <div class="view-toggle">
-      <button id="view-grid" class="{% if view == 'grid' %}on{% endif %}" title="Grid view">▦</button>
-      <button id="view-list" class="{% if view == 'list' %}on{% endif %}" title="List view">☰</button>
+      <button type="button" id="view-grid" class="{% if view == 'grid' %}on{% endif %}" aria-label="Grid view" aria-pressed="{{ 'true' if view == 'grid' else 'false' }}" title="Grid view">▦</button>
+      <button type="button" id="view-list" class="{% if view == 'list' %}on{% endif %}" aria-label="List view" aria-pressed="{{ 'true' if view == 'list' else 'false' }}" title="List view">☰</button>
     </div>
   </div>
 </div>

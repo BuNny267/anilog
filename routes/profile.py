@@ -179,8 +179,16 @@ def save_settings():
 def export_list():
     uid = get_current_user_id()
     entries = database.query("SELECT * FROM user_anime WHERE user_id=?", (uid,))
+    collections = database.query(
+        "SELECT id, name FROM custom_lists WHERE user_id=? ORDER BY name COLLATE NOCASE",
+        (uid,))
+    for collection in collections:
+        collection["anime_ids"] = [row["anime_id"] for row in database.query(
+            "SELECT anime_id FROM custom_list_anime WHERE list_id=? ORDER BY position, created_at",
+            (collection["id"],))]
     payload = {"app": config.APP_NAME, "version": config.APP_VERSION,
                "exported_at": M.now_str(), "entries": entries,
+               "collections": collections,
                "settings": database.all_user_settings(uid)}
     return Response(json.dumps(payload, indent=2), mimetype="application/json",
                     headers={"Content-Disposition": "attachment; filename=anilog-export.json"})
@@ -199,19 +207,30 @@ def import_list():
         data = json.load(f)
     except Exception:
         return jsonify({"ok": False, "error": "Invalid JSON file."}), 400
+    if not isinstance(data, dict):
+        return jsonify({"ok": False, "error": "Invalid JSON file."}), 400
     entries = data.get("entries", [])
-    if not entries:
+    raw_collections = data.get("collections", [])
+    if not isinstance(entries, list):
+        return jsonify({"ok": False, "error": "Invalid entry list."}), 400
+    if not isinstance(raw_collections, list):
+        return jsonify({"ok": False, "error": "Invalid collection list."}), 400
+    if not entries and "collections" not in data:
         return jsonify({"ok": False, "error": "No entries found in file."}), 400
 
     now = M.now_str()
     added = updated = failed = 0
     for entry in entries:
+        if not isinstance(entry, dict):
+            failed += 1
+            continue
         status = entry.get("status", "plan_to_watch")
-        if status not in set(M.STATUSES):
+        if not isinstance(status, str) or status not in M.STATUSES:
             failed += 1
             continue
         if data.get("format") == "import_v1":
-            title = (entry.get("title") or "").strip()
+            raw_title = entry.get("title")
+            title = raw_title.strip() if isinstance(raw_title, str) else ""
             if not title:
                 failed += 1
                 continue
@@ -226,14 +245,22 @@ def import_list():
                                  (mal_id, title[:300], "TV"))
             cur_ep, tot_ep, notes = 0, None, ""
         else:
-            mal_id = entry.get("anime_id")
-            if mal_id is None or not database.query_one(
-                    "SELECT mal_id FROM anime WHERE mal_id=?", (mal_id,)):
+            try:
+                mal_id = int(entry.get("anime_id"))
+                cur_ep = int(entry.get("current_episode", 0) or 0)
+                total_raw = entry.get("total_episodes")
+                tot_ep = int(total_raw) if total_raw not in (None, "") else None
+            except (TypeError, ValueError):
                 failed += 1
                 continue
-            cur_ep = entry.get("current_episode", 0) or 0
-            tot_ep = entry.get("total_episodes")
             notes = entry.get("notes", "") or ""
+            if (mal_id <= 0 or cur_ep < 0 or
+                    (tot_ep is not None and tot_ep <= 0) or
+                    not isinstance(notes, str) or not database.query_one(
+                        "SELECT mal_id FROM anime WHERE mal_id=?", (mal_id,))):
+                failed += 1
+                continue
+            notes = notes[:4000]
 
         if database.query_one("SELECT anime_id FROM user_anime WHERE user_id=? AND anime_id=?",
                               (uid, mal_id)):
@@ -250,9 +277,50 @@ def import_list():
             """, (uid, mal_id, status, cur_ep, tot_ep, notes, now, now))
             added += 1
 
+    imported_collections = 0
+    if isinstance(raw_collections, list):
+        for item in raw_collections:
+            if not isinstance(item, dict):
+                failed += 1
+                continue
+            name = item.get("name")
+            anime_ids = item.get("anime_ids", [])
+            if not isinstance(name, str) or not name.strip() or len(name.strip()) > 40:
+                failed += 1
+                continue
+            if not isinstance(anime_ids, list):
+                failed += 1
+                continue
+            name = name.strip()
+            collection = database.query_one(
+                "SELECT id FROM custom_lists WHERE user_id=? AND name=? COLLATE NOCASE",
+                (uid, name))
+            if collection:
+                list_id = collection["id"]
+            else:
+                list_id = database.execute(
+                    "INSERT INTO custom_lists(user_id, name) VALUES(?, ?)", (uid, name))
+                imported_collections += 1
+            for raw_id in anime_ids:
+                try:
+                    anime_id = int(raw_id)
+                except (TypeError, ValueError):
+                    failed += 1
+                    continue
+                if anime_id <= 0 or not database.query_one(
+                        "SELECT anime_id FROM user_anime WHERE user_id=? AND anime_id=?",
+                        (uid, anime_id)):
+                    failed += 1
+                    continue
+                database.execute(
+                    "INSERT OR IGNORE INTO custom_list_anime(list_id, anime_id) VALUES(?, ?)",
+                    (list_id, anime_id))
+
     return jsonify({"ok": True,
-                    "message": f"Import complete: {added} added, {updated} updated, {failed} skipped.",
-                    "added": added, "updated": updated, "failed": failed})
+                    "message": (f"Import complete: {added} anime added, {updated} updated, "
+                                f"{imported_collections} collections added, {failed} items skipped."),
+                    "added": added, "updated": updated,
+                    "collections_added": imported_collections, "failed": failed})
 
 
 @bp.post("/api/cache/clear")

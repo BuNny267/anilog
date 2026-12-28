@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% set active = '' %}
-{% block title %}{{ meta.title if meta else 'Anime' }} — {{ APP_NAME }}{% endblock %}
+{% block title %}{{ (meta.title_english or meta.title) if meta else 'Anime' }} — {{ APP_NAME }}{% endblock %}
 {% block page_id %}anime{% endblock %}
 {% from "partials.html" import sicon %}
 
@@ -43,14 +43,22 @@
       <div class="hero__grid">
         <!-- Poster (clean, no badges) -->
         <div class="poster-wrap">
-          <img class="poster" src="{{ meta.image_url or url_for('static', filename='images/placeholder.svg') }}" alt="{{ meta.title }}">
+          <img class="poster" src="{{ meta.image_url or url_for('static', filename='images/placeholder.svg') }}" alt="{{ meta.title_english or meta.title }}">
         </div>
 
         <!-- Copy + Progress -->
         <div class="hero__copy">
           <div class="hero__head">
-            <h1 class="title">{{ meta.title }}</h1>
-            {% if meta.title_japanese %}<p class="jp-title">{{ meta.title_japanese }}</p>{% endif %}
+            {% set display_title = meta.title_english or meta.title %}
+            <h1 class="title">{{ display_title }}</h1>
+            <div class="anime-title-alternates">
+              {% if meta.title and meta.title != display_title %}
+              <span><b>Also known as</b> {{ meta.title }}</span>
+              {% endif %}
+              {% if meta.title_japanese and meta.title_japanese not in [meta.title, display_title] %}
+              <span lang="ja">{{ meta.title_japanese }}</span>
+              {% endif %}
+            </div>
             <div class="hero__meta" aria-label="Anime metadata">
               {% if meta.score %}
               <span class="pill pill--score"><span class="pill__star">★</span> {{ '%.1f'|format(meta.score|s10) }}</span>
@@ -242,9 +250,12 @@
       <div class="section__kicker">Cast</div>
       <div class="section__heading-row">
         <h2 class="section__heading">Characters</h2>
-        <div class="cast-switcher">
+        <div class="section__heading-tools">
+          <span class="section__subtext" id="cast-count" aria-live="polite"></span>
+          <div class="cast-switcher" id="cast-language" aria-label="Voice actor language">
           <button class="tabs-btn active" data-lang="jp" id="va-jp">JP</button>
           <button class="tabs-btn" data-lang="en" id="va-en">EN</button>
+          </div>
         </div>
       </div>
       <div class="people-track" id="cast-list">
@@ -257,7 +268,10 @@
       <div class="section__kicker">Production</div>
       <div class="section__heading-row">
         <h2 class="section__heading">Key staff</h2>
-        <p class="section__subtext">Creators & production team.</p>
+        <div class="section__heading-tools">
+          <span class="section__subtext" id="staff-count" aria-live="polite"></span>
+          <p class="section__subtext">Select a credit for profile details.</p>
+        </div>
       </div>
       <div class="people-track" id="staff-list">
         <div class="ani-loading"><div class="ani-spinner"></div>Loading…</div>
@@ -292,18 +306,30 @@
     <section class="section">
       <div class="section__kicker">Discussion</div>
       <div class="section__heading-row">
-        <h2 class="section__heading">Comments <span class="section__subtext" id="comment-count"></span></h2>
+        <h2 class="section__heading">Comments</h2>
         <div class="cast-switcher">
-          <button class="tabs-btn active" data-csort="new">New</button>
-          <button class="tabs-btn" data-csort="top">Top</button>
+          <button class="tabs-btn active" data-csort="new" aria-pressed="true">Newest</button>
+          <button class="tabs-btn" data-csort="top" aria-pressed="false">Most liked</button>
         </div>
       </div>
       <div class="discussion-card" id="comments-section">
+        <div class="discussion-summary">
+          <div><span class="discussion-summary__label">Community discussion</span><span class="comment-count" id="comment-count" aria-live="polite">Loading comments…</span></div>
+          <p>Share a review, a favorite moment, or a spoiler-free recommendation.</p>
+        </div>
         <form class="comment-form" id="comment-form">
-          <textarea id="comment-input" maxlength="1000" rows="3" placeholder="Share your thoughts about this anime…"></textarea>
-          <button class="btn btn--primary" type="submit">Post comment</button>
+          <div class="comment-composer">
+            <label class="sr-only" for="comment-input">Write a comment</label>
+            <textarea id="comment-input" name="text" maxlength="1000" rows="3" required
+                      placeholder="What did you think? Keep it kind and spoiler-aware…"></textarea>
+            <div class="comment-composer__footer">
+              <span class="comment-guidance">Be respectful. Avoid unmarked spoilers.</span>
+              <span class="comment-charcount" id="comment-charcount">0 / 1000</span>
+            </div>
+          </div>
+          <button class="btn btn--primary" id="comment-submit" type="submit">Post comment</button>
         </form>
-        <div class="comments" id="comments-list">
+        <div class="comments" id="comments-list" aria-live="polite" aria-busy="true">
           <div class="ani-loading"><div class="ani-spinner"></div>Loading comments…</div>
         </div>
       </div>
@@ -368,9 +394,10 @@ document.addEventListener("DOMContentLoaded", () => {
     toast(data.favorite ? "Added to favorites ♥" : "Removed from favorites", "success");
   };
 
-  $$(".tabs-btn").forEach(btn => btn.onclick = () => {
+  $$("#cast-language .tabs-btn").forEach(btn => btn.onclick = () => {
+    if (btn.disabled) return;
     currentVaLang = btn.dataset.lang;
-    $$(".tabs-btn").forEach(b => b.classList.toggle("active", b === btn));
+    $$("#cast-language .tabs-btn").forEach(b => b.classList.toggle("active", b === btn));
     renderCast(allCastData);
   });
 });

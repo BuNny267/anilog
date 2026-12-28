@@ -1,5 +1,5 @@
 """AniLog — multi-user anime tracker."""
-import datetime, json, os
+import datetime, json
 from flask import Flask, render_template, session
 import config, database
 from models import anime as M
@@ -148,10 +148,10 @@ def create_app():
 
 app = create_app()
 
-if os.environ.get("WERKZEUG_RUN_MAIN") == "true" or not app.debug:
+if __name__ == "__main__":
     from services.scheduler import init_scheduler
     with app.app_context():
         init_scheduler()
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=True)
+    app.run(host=config.HOST, port=config.PORT, debug=config.DEBUG, use_reloader=False)

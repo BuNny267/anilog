@@ -22,7 +22,8 @@
       </svg>
     </button>
     <span class="quickadd" role="button" tabindex="0"
-          aria-label="{% if a.in_list %}Edit entry{% else %}Add to list{% endif %}"
+          aria-label="{% if a.in_list %}Edit {{ a.title }} in your list{% else %}Add {{ a.title }} to your list{% endif %}"
+          title="{% if a.in_list %}Edit your entry{% else %}Add to your list{% endif %}"
           data-json='{{ a|tojson|forceescape }}'>{{ "✓" if a.in_list else "+" }}</span>
     {% endif %}
   </div>
@@ -30,8 +31,9 @@
     <div class="card-title">{{ a.title }}</div>
     <div class="card-meta">
       {% if a.score %}<span class="cm-score">★ {{ '%.1f'|format(a.score|s10) }}</span>{% endif %}
-      {% if a.score and a.episodes %}<span>•</span>{% endif %}
       {% if a.episodes %}<span class="cm-ep">{{ a.episodes }} ep</span>{% endif %}
+      {% if a.type %}<span class="card-meta__sep" aria-hidden="true">·</span><span>{{ a.type }}</span>{% endif %}
+      {% if a.year %}<span class="card-meta__sep" aria-hidden="true">·</span><span>{{ a.year }}</span>{% endif %}
     </div>
     {% if show_entry %}
     <div class="card-statusline">
@@ -40,7 +42,12 @@
       <span class="cs-ep">{{ a.current_episode or 0 }}/{{ a.total_episodes or '?' }}</span>
     </div>
     {% if a.total_episodes and a.total_episodes > 0 %}
-    <div class="pbar"><span style="width:{{ (a.current_episode or 0)|pct(a.total_episodes) }}%"></span></div>
+    <div class="card-progress" role="progressbar" aria-label="Progress for {{ a.title }}"
+         aria-valuemin="0" aria-valuemax="100"
+         aria-valuenow="{{ (a.current_episode or 0)|pct(a.total_episodes) }}">
+      <div class="card-progress__track"><span style="width:{{ (a.current_episode or 0)|pct(a.total_episodes) }}%"></span></div>
+      <small>{{ (a.current_episode or 0)|pct(a.total_episodes) }}% complete</small>
+    </div>
     {% endif %}
     {% endif %}
   </div>

@@ -195,6 +195,21 @@ class ListApiTests(unittest.TestCase):
         self.assertIn(b"tester_", page.data)
         self.assertIn(b"Episodes watched", page.data)
 
+    def test_authenticated_pages_render_shared_redesign_shell(self):
+        for path in ("/", "/list", "/search", "/discover", "/schedule",
+                     "/genres", "/studios", "/stats", "/activity", "/recent",
+                     "/profile", "/settings", "/collections"):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(b'id="app-sidebar"', response.data)
+                self.assertIn(b'class="bottomnav"', response.data)
+                self.assertIn(b"/static/css/design.css", response.data)
+
+        search = self.client.get("/search")
+        self.assertIn(b'id="q"', search.data)
+        self.assertIn(b'id="search-type"', search.data)
+
     def test_person_profile_api_returns_details_and_rejects_unknown_kind(self):
         from services import anime_repo
         profile = {"id": 42, "kind": "character", "name": "Sample", "related": []}

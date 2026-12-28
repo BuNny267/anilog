@@ -23,9 +23,9 @@
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
 {%- endif -%}
 {%- endmacro %}
-{% macro navitem(key, href, label, iname, active) -%}
-<a href="{{ href }}" class="nav-item{% if active == key %} active{% endif %}"
-   {% if active == key %}aria-current="page"{% endif %}>{{ icon(iname) }}<span>{{ label }}</span></a>
+{% macro navitem(key, href, label, iname, active, selected=false) -%}
+<a href="{{ href }}" class="nav-item{% if active == key or selected %} active{% endif %}"
+   {% if active == key or selected %}aria-current="page"{% endif %}>{{ icon(iname) }}<span>{{ label }}</span></a>
 {%- endmacro %}
 <!doctype html>
 <html lang="en"
@@ -36,11 +36,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0f17">
+<meta name="theme-color" content="#101116">
 <meta name="color-scheme" content="dark">
 <title>{% block title %}{{ APP_NAME }} — {{ APP_TAGLINE }}{% endblock %}</title>
 <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/favicon.svg') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/design.css') }}">
 <script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -67,96 +68,106 @@ if ('serviceWorker' in navigator) {
 })();
 </script>
 </head>
-<body data-page="{% block page_id %}{% endblock %}"{% if current_user %} class="has-header"{% endif %}>
+<body data-page="{% block page_id %}{% endblock %}" class="{% if current_user %}has-header{% else %}guest-body{% endif %}">
 <a href="#main-content" class="skip-link">Skip to content</a>
 
-<nav class="topnav">
-  <a class="brand" href="/" aria-label="{{ APP_NAME }} home">
-    <span class="brand-mark">{{ icon('list') }}</span>
-    <span><b>Ani</b>Log</span>
-  </a>
-  {% if current_user %}
-  <div class="nav-links">
-    {{ navitem('home','/','Home','home',active) }}
-    {{ navitem('list','/list','My List','list',active) }}
-    {{ navitem('discover','/discover','Discover','discover',active) }}
-    {{ navitem('schedule','/schedule','Schedule','calendar',active) }}
-    {{ navitem('stats','/stats','Stats','stats',active) }}
-    {{ navitem('activity','/activity','Activity','activity',active) }}
-    {% if current_user.is_admin %}{{ navitem('admin','/admin','Admin','shield',active) }}{% endif %}
-  </div>
-  <div class="topnav-right">
-    <a href="/search" class="icon-btn" aria-label="Search">{{ icon('search') }}</a>
-    <div class="user-menu-wrap">
-      <button class="icon-btn profile-btn" aria-label="Account menu" aria-haspopup="true">
-        <span class="avatar-sm">{{ (current_user.display_name or current_user.username)[0]|upper }}</span>
-      </button>
-      <div class="user-menu" hidden>
-        <div class="user-menu__head">
-          <span class="avatar-sm big">{{ (current_user.display_name or current_user.username)[0]|upper }}</span>
-          <div>
-            <b>{{ current_user.display_name or current_user.username }}</b>
-            <small>@{{ current_user.username }}</small>
-          </div>
-        </div>
-        <a class="user-menu__item" href="/profile">{{ icon('user') }}<span>My Profile</span></a>
-        <a class="user-menu__item" href="/settings">{{ icon('settings') }}<span>Settings</span></a>
-        {% if current_user.is_admin %}<a class="user-menu__item" href="/admin">{{ icon('shield') }}<span>Admin</span></a>{% endif %}
-        <div class="user-menu__sep"></div>
-        <a class="user-menu__item danger" href="/logout">{{ icon('logout') }}<span>Logout</span></a>
-      </div>
-    </div>
-  </div>
-  {% endif %}
-</nav>
+{% if current_user %}
+<div class="app-shell">
+  <aside class="sidebar" id="app-sidebar" aria-label="Main navigation">
+    <a class="brand sidebar-brand" href="/" aria-label="{{ APP_NAME }} home">
+      <span class="brand-mark">{{ icon('discover') }}</span>
+      <span class="brand-word"><b>Ani</b>Log<small>YOUR ANIME LIBRARY</small></span>
+    </a>
+    <nav class="sidebar-nav">
+      <span class="sidebar-label">Your space</span>
+      {{ navitem('home','/','Overview','home',active) }}
+      {{ navitem('list','/list','My list','list',active) }}
+      <a href="/collections" class="nav-item{% if request.path.startswith('/collections') %} active{% endif %}"{% if request.path.startswith('/collections') %} aria-current="page"{% endif %}>{{ icon('list') }}<span>Collections</span></a>
+      {{ navitem('activity','/activity','Activity','activity',active) }}
+      <a href="/recent" class="nav-item{% if active == 'recent' %} active{% endif %}"{% if active == 'recent' %} aria-current="page"{% endif %}>{{ icon('calendar') }}<span>Recently updated</span></a>
 
-<div class="app">
-  <div class="main">
-    {% if current_user %}
+      <span class="sidebar-label">Explore</span>
+      {{ navitem('discover','/discover','Discover','discover',active,active == 'seasonal') }}
+      {{ navitem('schedule','/schedule','Airing schedule','calendar',active) }}
+      {{ navitem('genres','/genres','Genres','discover',active) }}
+      {{ navitem('studios','/studios','Studios','stats',active,active == 'studio') }}
+
+      <span class="sidebar-label">Insights</span>
+      {{ navitem('stats','/stats','Statistics','stats',active) }}
+    </nav>
+    <div class="sidebar-bottom">
+      {% if current_user.is_admin %}
+      {{ navitem('admin','/admin','Admin tools','shield',active) }}
+      {% endif %}
+      <a class="sidebar-account" href="/profile">
+        <span class="avatar-sm">{{ (current_user.display_name or current_user.username)[0]|upper }}</span>
+        <span><b>{{ current_user.display_name or current_user.username }}</b><small>View profile</small></span>
+        <span class="sidebar-account__arrow" aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </aside>
+  <button class="sidebar-scrim" id="sidebar-scrim" type="button" aria-label="Close navigation" hidden></button>
+
+  <div class="workspace">
     <header class="topbar">
-      <a class="brand" href="/" aria-label="{{ APP_NAME }} home">
-        <span class="brand-mark">{{ icon('list') }}</span>
-        <span><b>Ani</b>Log</span>
+      <button class="nav-toggle icon-btn" id="nav-toggle" type="button" aria-label="Open navigation" aria-controls="app-sidebar" aria-expanded="false">
+        <span class="nav-toggle__bars" aria-hidden="true"><i></i><i></i></span>
+      </button>
+      <a class="brand mobile-brand" href="/" aria-label="{{ APP_NAME }} home">
+        <span class="brand-mark">{{ icon('discover') }}</span><span class="brand-word"><b>Ani</b>Log</span>
+      </a>
+      <a class="global-search" href="/search" aria-label="Search anime">
+        {{ icon('search') }}<span>Search titles, people, studios…</span><kbd>⌘ K</kbd>
       </a>
       <div class="topbar-actions">
-        <a class="icon-btn" href="/search" aria-label="Search">{{ icon('search') }}</a>
+        <a class="icon-btn mobile-search" href="/search" aria-label="Search">{{ icon('search') }}</a>
         <div class="user-menu-wrap">
-          <button class="icon-btn profile-btn" aria-label="Account menu" aria-haspopup="true">
+          <button class="icon-btn profile-btn" type="button" aria-label="Account menu" aria-haspopup="true" aria-expanded="false">
             <span class="avatar-sm">{{ (current_user.display_name or current_user.username)[0]|upper }}</span>
           </button>
           <div class="user-menu" hidden>
             <div class="user-menu__head">
               <span class="avatar-sm big">{{ (current_user.display_name or current_user.username)[0]|upper }}</span>
-              <div>
-                <b>{{ current_user.display_name or current_user.username }}</b>
-                <small>@{{ current_user.username }}</small>
-              </div>
+              <div><b>{{ current_user.display_name or current_user.username }}</b><small>@{{ current_user.username }}</small></div>
             </div>
-            <a class="user-menu__item" href="/profile">{{ icon('user') }}<span>My Profile</span></a>
+            <a class="user-menu__item" href="/profile">{{ icon('user') }}<span>My profile</span></a>
             <a class="user-menu__item" href="/settings">{{ icon('settings') }}<span>Settings</span></a>
             {% if current_user.is_admin %}<a class="user-menu__item" href="/admin">{{ icon('shield') }}<span>Admin</span></a>{% endif %}
             <div class="user-menu__sep"></div>
-            <a class="user-menu__item danger" href="/logout">{{ icon('logout') }}<span>Logout</span></a>
+            <a class="user-menu__item danger" href="/logout">{{ icon('logout') }}<span>Sign out</span></a>
           </div>
         </div>
       </div>
     </header>
-    {% endif %}
+{% else %}
+<div class="guest-shell">
+  <header class="guest-header">
+    <a class="brand" href="/" aria-label="{{ APP_NAME }} home">
+      <span class="brand-mark">{{ icon('discover') }}</span><span class="brand-word"><b>Ani</b>Log</span>
+    </a>
+    <span class="guest-header__tagline">A calmer home for your anime life.</span>
+    <div class="guest-header__actions">
+      <a href="/login" class="guest-login">Log in</a>
+      <a href="/register" class="btn btn-primary btn-sm">Create account</a>
+    </div>
+  </header>
+{% endif %}
 
-    <main class="content" id="main-content">
-      {% block content %}{% endblock %}
-    </main>
+<main class="{% if current_user %}content{% else %}guest-content{% endif %}" id="main-content">
+  {% block content %}{% endblock %}
+</main>
+{% if current_user %}
   </div>
 </div>
-
-{% if current_user %}
 <nav class="bottomnav" aria-label="Primary navigation">
-  <a href="/" class="nav-item{% if active=='home' %} active{% endif %}">{{ icon('home') }}<span>Home</span></a>
-  <a href="/list" class="nav-item{% if active=='list' %} active{% endif %}">{{ icon('list') }}<span>My List</span></a>
-  <a href="/schedule" class="nav-item{% if active=='schedule' %} active{% endif %}">{{ icon('calendar') }}<span>Schedule</span></a>
-  <a href="/discover" class="nav-item{% if active=='discover' %} active{% endif %}">{{ icon('discover') }}<span>Discover</span></a>
-  <a href="/stats" class="nav-item{% if active=='stats' %} active{% endif %}">{{ icon('stats') }}<span>Stats</span></a>
+  {{ navitem('home','/','Home','home',active) }}
+  {{ navitem('discover','/discover','Explore','discover',active,active in ['seasonal','genres','studios','studio']) }}
+  {{ navitem('search','/search','Search','search',active) }}
+  {{ navitem('list','/list','My list','list',active) }}
+  {{ navitem('profile','/profile','Profile','user',active) }}
 </nav>
+{% else %}
+</div>
 {% endif %}
 
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>

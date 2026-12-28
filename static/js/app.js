@@ -857,16 +857,21 @@ function renderCards(container, items) {
                   fill="${it.favorite ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
           </svg>
         </button>` : ""}
-        <span class="quickadd" role="button" tabindex="0" data-json='${esc(JSON.stringify(it))}'>${inList ? "✓" : "+"}</span>
+        <span class="quickadd" role="button" tabindex="0"
+              aria-label="${inList ? "Edit" : "Add"} ${esc(it.title)} ${inList ? "in" : "to"} your list"
+              data-json='${esc(JSON.stringify(it))}'>${inList ? "✓" : "+"}</span>
       </div>
       <div class="card-body">
         <div class="card-title">${esc(it.title)}</div>
-        ${(it.score || it.episodes) ? `
+        ${(it.score || it.episodes || it.type || it.year) ? `
         <div class="card-meta">
           ${it.score ? `<span class="cm-score">★ ${scoreFmt(it.score)}</span>` : ""}
-          ${it.score && it.episodes ? `<span>•</span>` : ""}
           ${it.episodes ? `<span class="cm-ep">${it.episodes} ep</span>` : ""}
+          ${it.type ? `<span class="card-meta__sep" aria-hidden="true">·</span><span>${esc(it.type)}</span>` : ""}
+          ${it.year ? `<span class="card-meta__sep" aria-hidden="true">·</span><span>${esc(it.year)}</span>` : ""}
         </div>` : ""}
+        ${inList ? `<div class="card-statusline"><span class="status-dot ${esc(it.status || "plan_to_watch")}"></span><span>${esc(labels[it.status] || "In your list")}</span><span class="cs-ep">${Number(it.current_episode) || 0}/${it.total_episodes || it.episodes || "?"}</span></div>` : ""}
+        ${inList && (it.total_episodes || it.episodes) ? `<div class="card-progress" role="progressbar" aria-label="Progress for ${esc(it.title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round((Number(it.current_episode) || 0) / Number(it.total_episodes || it.episodes) * 100))}"><div class="card-progress__track"><span style="width:${Math.min(100, Math.round((Number(it.current_episode) || 0) / Number(it.total_episodes || it.episodes) * 100))}%"></span></div></div>` : ""}
       </div>
     </div>`;
   }).join("");
@@ -906,7 +911,9 @@ function initSearch() {
   const input = $("#q");
   if (!input) return;
   const results = $("#results"), status = $("#search-status"), recentBox = $("#recent-searches");
+  const typeFilter = $("#search-type"), scoreFilter = $("#search-score"), sortFilter = $("#search-sort");
   const KEY = "anilog.recentSearches";
+  let latestResults = [];
   const renderRecent = () => {
     let list = [];
     try { list = JSON.parse(localStorage.getItem(KEY) || "[]"); } catch (_) {}
@@ -919,23 +926,66 @@ function initSearch() {
     list = [q, ...list.filter(x => x !== q)].slice(0, 6);
     localStorage.setItem(KEY, JSON.stringify(list));
   };
+  function applyFilters() {
+    let items = [...latestResults];
+    if (typeFilter?.value) items = items.filter(item => item.type === typeFilter.value);
+    if (scoreFilter?.value) {
+      const minimum = Number(scoreFilter.value);
+      items = items.filter(item => {
+        const score = Number(item.score || 0);
+        return (score > 10 ? score / 10 : score) >= minimum;
+      });
+    }
+    if (sortFilter?.value === "score") {
+      items.sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
+    } else if (sortFilter?.value === "year") {
+      items.sort((a, b) => Number(b.year || 0) - Number(a.year || 0));
+    }
+    status.textContent = latestResults.length
+      ? `${items.length} of ${latestResults.length} titles`
+      : status.textContent;
+    if (!items.length && latestResults.length) {
+      results.innerHTML = `<div class="empty search-empty"><div class="empty-orb" aria-hidden="true">⌕</div><h3>No titles match those filters</h3><p>Try a different format, score, or sort order.</p></div>`;
+      return;
+    }
+    renderCards(results, items);
+  }
   let seq = 0;
   async function run(q) {
     q = q.trim();
-    if (q.length < 2) { results.innerHTML = ""; status.textContent = ""; return; }
+    if (q.length < 2) {
+      seq++;
+      latestResults = [];
+      results.innerHTML = "";
+      status.textContent = "";
+      return;
+    }
     const my = ++seq;
     status.textContent = "Searching…";
     const data = await api("/api/search?q=" + encodeURIComponent(q));
     if (my !== seq) return;
-    if (data.error) { status.textContent = ""; results.innerHTML = ""; toast(data.error, "error"); return; }
+    if (data.error) {
+      latestResults = [];
+      status.textContent = "";
+      results.innerHTML = "";
+      toast(data.error, "error");
+      return;
+    }
     saveRecent(q); renderRecent();
-    if (!data.results || !data.results.length) { status.textContent = `No results for "${q}".`; results.innerHTML = ""; return; }
-    status.textContent = `${data.results.length} results`;
+    if (!data.results || !data.results.length) {
+      latestResults = [];
+      status.textContent = `No results for "${q}".`;
+      results.innerHTML = "";
+      return;
+    }
+    latestResults = data.results;
     data.results.forEach(r => { if (r.in_list) MYLIST.add(r.mal_id); });
-    renderCards(results, data.results);
+    applyFilters();
   }
   input.addEventListener("input", debounce(() => run(input.value), 380));
   input.addEventListener("keydown", e => { if (e.key === "Enter") run(input.value); });
+  [typeFilter, scoreFilter, sortFilter].filter(Boolean).forEach(filter =>
+    filter.addEventListener("change", applyFilters));
   renderRecent();
   if (input.value.trim().length >= 2) run(input.value);
 }
@@ -949,6 +999,8 @@ function initListPage() {
     grid.dataset.view = v;
     g.classList.toggle("on", v === "grid");
     l.classList.toggle("on", v === "list");
+    g.setAttribute("aria-pressed", String(v === "grid"));
+    l.setAttribute("aria-pressed", String(v === "list"));
     localStorage.setItem("anilog.view", v);
   };
   g.onclick = () => setView("grid");
@@ -1116,7 +1168,12 @@ function initComments() {
 /* ---------- Keyboard shortcuts ---------- */
 function initKeyboardShortcuts() {
   document.addEventListener("keydown", e => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); location.href = "/search"; }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      const input = $("#q");
+      if (input) input.focus();
+      else location.href = "/search";
+    }
   });
 }
 
@@ -1125,6 +1182,7 @@ function initUserMenu() {
   const closeAll = () => {
     $$(".user-menu").forEach(m => { m.hidden = true; });
     $$(".profile-btn").forEach(b => b.classList.remove("open"));
+    $$(".profile-btn").forEach(b => b.setAttribute("aria-expanded", "false"));
   };
 
   $$(".user-menu-wrap").forEach(wrap => {
@@ -1138,6 +1196,7 @@ function initUserMenu() {
       closeAll();
       menu.hidden = !willOpen;
       btn.classList.toggle("open", willOpen);
+      btn.setAttribute("aria-expanded", String(willOpen));
     });
 
     menu.addEventListener("click", e => e.stopPropagation());
@@ -1145,6 +1204,39 @@ function initUserMenu() {
 
   document.addEventListener("click", closeAll);
   document.addEventListener("keydown", e => { if (e.key === "Escape") closeAll(); });
+}
+
+function initNavigation() {
+  const sidebar = $("#app-sidebar");
+  const toggle = $("#nav-toggle");
+  const scrim = $("#sidebar-scrim");
+  if (!sidebar || !toggle || !scrim) return;
+  const setOpen = open => {
+    const mobile = matchMedia("(max-width: 860px)").matches;
+    open = mobile && open;
+    document.body.classList.toggle("sidebar-open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-label", open ? "Close navigation" : "Open navigation");
+    scrim.hidden = !open;
+    sidebar.inert = mobile && !open;
+    if (mobile) sidebar.setAttribute("aria-hidden", String(!open));
+    else sidebar.removeAttribute("aria-hidden");
+    if (open) sidebar.querySelector(".nav-item")?.focus();
+    else if (document.activeElement && sidebar.contains(document.activeElement)) {
+      if (mobile) toggle.focus();
+      else sidebar.querySelector(".nav-item")?.focus();
+    }
+  };
+  setOpen(document.body.classList.contains("sidebar-open"));
+  toggle.addEventListener("click", () => setOpen(!document.body.classList.contains("sidebar-open")));
+  scrim.addEventListener("click", () => setOpen(false));
+  sidebar.querySelectorAll("a").forEach(link => link.addEventListener("click", () => {
+    if (matchMedia("(max-width: 860px)").matches) setOpen(false);
+  }));
+  window.addEventListener("resize", () => setOpen(false));
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && document.body.classList.contains("sidebar-open")) setOpen(false);
+  });
 }
 
 /* ---------- Live user identity sync (no refresh needed) ---------- */
@@ -1185,6 +1277,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initComments();
   initKeyboardShortcuts();
   initUserMenu();
+  initNavigation();
   bindPersonProfiles();
   refreshUserUI();
   tickCountdowns();

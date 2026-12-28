@@ -7,18 +7,19 @@
 
 <section class="home-welcome" aria-labelledby="home-title">
   <div class="home-welcome__copy">
-    <div class="kicker">Your anime, all in one place</div>
+    <div class="home-welcome__eyebrow"><span class="home-welcome__spark" aria-hidden="true">✦</span> Your anime, all in one place</div>
     <h1 id="home-title">{{ greeting }}, {{ current_user.display_name or current_user.username }}.</h1>
-    <p>Pick up where you left off, or find something new to watch.</p>
+    <p>Your library is ready when you are. Pick up where you left off or find a new favorite.</p>
     <div class="home-welcome__actions">
-      <a class="btn btn-primary" href="/discover">Discover anime</a>
-      <a class="btn btn-secondary" href="/list">Open my library</a>
+      <a class="btn btn-primary" href="/discover">Explore anime <span aria-hidden="true">↗</span></a>
+      <a class="btn btn-secondary" href="/list">Open my list</a>
     </div>
   </div>
-  <div class="home-welcome__mark" aria-hidden="true">
-    <span>ANILOG</span>
+  <div class="home-welcome__mark">
+    <span>YOUR COLLECTION</span>
     <b>{{ "%02d"|format(totals.entries) }}</b>
-    <small>titles in your library</small>
+    <small>titles tracked</small>
+    <a href="/list" aria-label="View all {{ totals.entries }} titles">View collection <span aria-hidden="true">→</span></a>
   </div>
 </section>
 
@@ -30,7 +31,7 @@
 </section>
 
 {% if airing_week %}
-<section class="section" style="margin-top:20px">
+<section class="section section--airing">
   <div class="section-head">
     <div><div class="kicker">On Your Radar</div><h2>Airing This Week</h2></div>
     <a href="/schedule" class="see-all">Schedule</a>
